@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- ไฟล์นี้สร้างอัตโนมัติจาก index.html + app.css + core.js + app.js ด้วย scripts/build.js (เวอร์ชัน 0.2.0) อย่าแก้ตรงนี้ แก้ที่ต้นทางแล้วรัน npm run build -->
+<!-- ไฟล์นี้สร้างอัตโนมัติจาก index.html + app.css + core.js + app.js ด้วย scripts/build.js (เวอร์ชัน 0.3.0) อย่าแก้ตรงนี้ แก้ที่ต้นทางแล้วรัน npm run build -->
 <html lang="th">
 <head>
 <meta charset="utf-8">
@@ -496,7 +496,7 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
   'use strict';
 
   // เลขเวอร์ชันของแอป (ต้องตรงกับ package.json, APP_VERSION ใน app.js และคู่มือ มีเทสต์ตรวจ)
-  const VERSION = '0.2.0';
+  const VERSION = '0.3.0';
   const SCHEMA = 1;
   const DAY_MS = 86400000;
   const THAI_DOW = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
@@ -554,6 +554,8 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
       holidays: {},                  // { วันที่: 'ชื่อวันหยุด' | null } เพิ่มวันหยุด (เช่น วันพระ วันหยุดชดเชย) หรือ null = ยกเลิกวันหยุดตายตัววันนั้น
       sick: {},                      // { ชื่อ: [วันที่] } ป่วย (ปุ่มม่วง): ห้ามจัดเฉพาะวันที่ครูขอ ไม่มีคืนพักต่อให้
       volunteer: {},                 // { ชื่อ: [วันที่] } ขอขึ้นเวร (ปุ่มเขียว): ตัวสร้างพยายามให้ขึ้นวันนั้นก่อน ไม่ผ่อนกติกา ได้เกินเกณฑ์เกลี่ยเฉพาะคืนที่ขอ
+      pairMode: 'auto',              // 'auto' = ไม่กำหนดคู่ (จัดอิสระ) · 'fixed' = กำหนดคู่เอง ตัวสร้างจัดเฉพาะคู่ใน fixedPairs (0.3.0)
+      fixedPairs: [],                // [[ชื่อ, ชื่อ]] รายการคู่ที่หัวหน้าหอกำหนด (เพศเดียวกัน) ใช้เมื่อ pairMode = 'fixed'
       prefPairs: [],                 // [[ชื่อ, ชื่อ]] คู่ที่ชอบ (เพศเดียวกัน): ตัวสร้างพยายามจัดคู่นี้ก่อนถ้าจัดได้ ไม่บังคับ
       errand: {},                    // { ชื่อ: [วันที่] } ติดธุระ (ปุ่มเหลือง): ตัวสร้างเลี่ยงก่อน เลี่ยงไม่ได้จัด/สลับได้ + เตือน
       travel: {},                    // { ชื่อ: [วันที่] } คืนกลับจากเดินทางราชการ: ตัวสร้างเลี่ยงก่อน เลี่ยงไม่ได้จัดได้ + เตือน
@@ -592,7 +594,7 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
     o.payer = Object.assign({ prefix: '', fullName: '' }, o.payer);
     o.single = o.single || {}; o.months = o.months || {}; o.confirmed = o.confirmed || {};
     o.pay = Object.assign({ mode: 'equal', weekday: 200, holiday: 420 }, o.pay);
-    o.terms = Array.isArray(o.terms) ? o.terms : []; o.holidays = o.holidays || {}; o.travel = o.travel || {}; o.errand = o.errand || {}; o.volunteer = o.volunteer || {}; o.prefPairs = Array.isArray(o.prefPairs) ? o.prefPairs : []; o.sick = o.sick || {};
+    o.terms = Array.isArray(o.terms) ? o.terms : []; o.holidays = o.holidays || {}; o.travel = o.travel || {}; o.errand = o.errand || {}; o.volunteer = o.volunteer || {}; o.prefPairs = Array.isArray(o.prefPairs) ? o.prefPairs : []; o.pairMode = o.pairMode === 'fixed' ? 'fixed' : 'auto'; o.fixedPairs = Array.isArray(o.fixedPairs) ? o.fixedPairs.filter((p) => Array.isArray(p) && p.length === 2 && typeof p[0] === 'string' && typeof p[1] === 'string' && p[0] !== p[1]) : []; o.sick = o.sick || {};
     if (o.version === undefined || o.version < SCHEMA) o.version = SCHEMA;
     return o;
   }
@@ -624,6 +626,23 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
   const onTravel = (state, name, d) => ((state.travel || {})[name] || []).includes(d) || ((state.unavailable || {})[name] || []).includes(addDays(d, -1)) && !((state.unavailable || {})[name] || []).includes(d);
   const onErrand = (state, name, d) => ((state.errand || {})[name] || []).includes(d);
   const isVolunteer = (state, name, d) => ((state.volunteer || {})[name] || []).includes(d);
+  // โหมดกำหนดคู่เอง (0.3.0): รายการคู่ที่ใช้ได้จริง = ทั้งสองคนยังอยู่เวร เพศเดียวกัน ไม่ซ้ำ
+  const fixedPairList = (state) => {
+    if (state.pairMode !== 'fixed') return [];
+    const seen = new Set(), out = [];
+    (state.fixedPairs || []).forEach(([a, b]) => {
+      const ga = genderOf(state, a), gb = genderOf(state, b), k = [a, b].sort().join('|');
+      const act = activeStaff(state).map((s) => s.name);
+      if (!ga || ga !== gb || a === b || !act.includes(a) || !act.includes(b) || seen.has(k)) return;
+      seen.add(k); out.push([a, b]);
+    });
+    return out;
+  };
+  // ชุด g จัดคืน d ได้ไหม: โหมดอิสระ = มีครูว่าง ≥ 2 คน · โหมดกำหนดคู่ = มีคู่ในรายการที่ทั้งสองคนว่าง
+  const canStaff = (state, d, g) => {
+    const e = eligible(state, d, g);
+    return state.pairMode === 'fixed' ? fixedPairList(state).some(([a, b]) => e.includes(a) && e.includes(b)) : e.length >= 2;
+  };
   const isPrefPair = (state, a, b) => (state.prefPairs || []).some((p) => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
   // ย้ายครูขึ้น/ลงในลำดับการแสดง (dir = -1 ขึ้น, 1 ลง) ภายในกลุ่มเดียวกัน (ยังอยู่เวร/ย้ายออกแล้ว) คืน state ใหม่ ไม่แก้ต้นฉบับ
   function moveStaff(state, name, dir) {
@@ -765,13 +784,13 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
       if ((state.schedule[d] || []).length) g = take(d, state.schedule[d]) && nightGender(state, d);
       if (!g) {
         const lm = load('M', d), lf = load('F', d);
-        const volOk = (x) => { const e = eligible(state, d, x); return e.length >= 2 && e.some((n) => isVolunteer(state, n, d)); };
+        const volOk = (x) => { const e = eligible(state, d, x); return canStaff(state, d, x) && e.some((n) => isVolunteer(state, n, d)); };
         const vols = { M: volOk('M'), F: volOk('F') };
         if (vols.M !== vols.F) g = vols.M ? 'M' : 'F';   // มีครูอาสาชุดเดียว → ใช้ชุดนั้น (ยอดสะสมของชุดจะถูกชดเชยในคืนถัดๆ ไป)
         else if (Math.abs(lm - lf) < 1e-9) g = prev ? (prev === 'M' ? 'F' : 'M') : state.firstNightGender;
         else g = lm < lf ? 'M' : 'F';
         const other = g === 'M' ? 'F' : 'M';
-        if (eligible(state, d, g).length < 2 && eligible(state, d, other).length >= 2) g = other;
+        if (!canStaff(state, d, g) && canStaff(state, d, other)) g = other;
         slots[g] += 2; if (isHolidayNight(state, d)) holSlots[g] += 2;
       }
       out[d] = g; prev = g;
@@ -803,9 +822,17 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
     const tmp = Object.assign({}, state, { schedule: sched });
     const gender = planGenders(tmp, nights);
     const free = nights.filter((d) => !keep(d) && !(sched[d] && sched[d].length));
-    const pool = {}, pending = [], work = [];
+    const pool = {}, pending = [], work = [], fixedOf = {};
+    const fixedMode = state.pairMode === 'fixed', fpl = fixedPairList(state);
     free.forEach((d) => {
       const all = eligible(tmp, d, gender[d]), rested = all.filter((n) => !onTravel(state, n, d) && !onErrand(state, n, d));
+      if (fixedMode) {   // โหมดกำหนดคู่เอง: ใช้เฉพาะคู่ในรายการ (ลองคู่ที่ไม่ต้องเลี่ยงก่อน แล้วค่อยคู่ที่ต้องเลี่ยง) ไม่มีคู่ไหนว่าง = รอหัวหน้าหอ
+        const within = (list) => fpl.filter(([x, y]) => list.includes(x) && list.includes(y));
+        let use = within(rested); if (!use.length) use = within(all);
+        fixedOf[d] = use; pool[d] = Array.from(new Set([].concat(...use)));
+        if (!use.length) pending.push(d); else work.push(d);
+        return;
+      }
       pool[d] = rested.length >= 2 ? rested : all;   // คืนกลับจากราชการ/ติดธุระ: เลี่ยงก่อน ถ้าเลี่ยงไม่ได้จัดได้ (ตัวตรวจเตือน R)
       if (pool[d].length < 2) pending.push(d); else work.push(d);
     });
@@ -814,7 +841,8 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
     const pairsOf = {};
     work.forEach((d) => {
       const p = pool[d], list = [];
-      for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) list.push([p[i], p[j]]);
+      if (fixedMode) fixedOf[d].forEach((x) => list.push(x.slice()));
+      else for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) list.push([p[i], p[j]]);
       if (opts.seed) list.sort(() => rng() - 0.5);
       pairsOf[d] = list;
     });
@@ -946,6 +974,7 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
     Object.keys(st.schedule).forEach((d) => { st.schedule[d] = st.schedule[d].map((n) => (n === from ? to : n)); });
     ['unavailable', 'sick', 'travel', 'errand', 'volunteer'].forEach((k) => { if (st[k] && st[k][from]) { st[k][to] = st[k][from]; delete st[k][from]; } });
     st.prefPairs = (st.prefPairs || []).map((p) => p.map((n) => (n === from ? to : n)));
+    st.fixedPairs = (st.fixedPairs || []).map((p) => p.map((n) => (n === from ? to : n)));
     const swap = (ns) => (ns || []).map((n) => (n === from ? to : n));
     Object.values(st.months || {}).forEach((m) => {   // ตารางที่ประกาศ และบันทึกการเปลี่ยนเวร ใช้ชื่อใหม่ด้วย
       if (m.announced) Object.keys(m.announced).forEach((d) => { m.announced[d] = swap(m.announced[d]); });
@@ -1141,7 +1170,7 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
 
   return { VERSION, SCHEMA, isSupportedVersion, migrate, THAI_DOW, THAI_MONTH, SHORT_MONTH, GENDER_LABEL, GENDER_SHORT,
     parse, fmt, addDays, diffDays, dow, range, isIso, monthOf, monthRange, addMonth,
-    defaultState, activeStaff, payConfig, confirmable, lineMessage, termOf, termOfMonth, holidayName, isHolidayNight, onTravel, onErrand, isVolunteer, isPrefPair, moveStaff, restNights, plannedAt, fairness, FIXED_HOLIDAYS, isSingle, nightGender, scheduleDiff, renameStaff, staffUsage, formalName, bahtText, genderOf, pairGender, isDutyNight, excludedReason, eligible,
+    defaultState, activeStaff, payConfig, confirmable, lineMessage, termOf, termOfMonth, holidayName, isHolidayNight, onTravel, onErrand, isVolunteer, isPrefPair, fixedPairList, moveStaff, restNights, plannedAt, fairness, FIXED_HOLIDAYS, isSingle, nightGender, scheduleDiff, renameStaff, staffUsage, formalName, bahtText, genderOf, pairGender, isDutyNight, excludedReason, eligible,
     validate, monthStats, payroll, planGenders, generate, capacityWarnings, explainNight, swapTeachers,
     summarizeState, backupFileName, compareBackup, hashString, pushHistory,
     b64encodeUtf8, b64decodeUtf8, GhError, ghValidate, ghGet, ghPut };
@@ -1186,6 +1215,7 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
   <h3>ก่อนเดือนเริ่ม</h3>
   <ol>
     <li>แท็บ <b>ครู</b>: การ์ดครูแต่ละคนมีปุ่ม <b>ติดราชการ</b> (แดง: กรอกวันไปและวันกลับมาถึง ห้ามจัดตลอดช่วง แล้วระบบเว้นให้พักอีก 1 คืน เลี่ยงก่อน) <b>ป่วย</b> (ม่วง: ห้ามจัดเฉพาะวันที่ครูขอ ไม่เว้นคืนพักต่อให้) และ <b>ติดธุระ</b> (เหลือง: เลี่ยงก่อน จัดหรือสลับได้ถ้าจำเป็น) · ปุ่ม <b>ขอขึ้นเวร</b> (เขียว: ครูอาสาขึ้นเวรวันนั้น ตัวสร้างจัดให้ก่อนถ้าไม่ผิดกติกา) · ปุ่ม <b>ย้าย</b> ใช้ตอนครูย้ายหอหรือย้ายโรงเรียน · ปุ่ม <b>▲ ▼</b> เลื่อนลำดับการแสดงครู · ที่ปุ่ม <b>แก้ไข</b> ตั้ง <b>คู่ที่ชอบ</b> ได้ (ไม่บังคับ ระบบพยายามจัดคู่นี้ก่อนถ้าจัดได้) ดู "ผลกระทบ" ถ้าขึ้น ✖ แปลว่าคืนนั้นจัดไม่ได้ ต้องพิจารณาเอง</li>
+    <li>แท็บ <b>ตั้งค่า</b> → การ์ด <b>การจับคู่</b>: เลือก <b>ไม่กำหนดคู่</b> (ระบบจัดคู่อิสระ) หรือ <b>กำหนดคู่เอง</b> แล้วเพิ่มคู่ครู 2 คนเพศเดียวกันตามต้องการ ระบบจัดเฉพาะคู่ในรายการ ถ้าคู่ไหนไม่ว่างจะลองคู่อื่น ถ้าไม่มีคู่ว่างขึ้น "รอหัวหน้าหอ"</li>
     <li><b>จัดเดือนก่อนหน้าให้เสร็จก่อน</b> (เพื่อเกลี่ยจำนวนเวรสะสมให้ต่อเนื่องข้ามเดือน)</li>
     <li>แท็บ <b>ตาราง</b> → ปุ่ม <b>สร้างตาราง</b> (กดซ้ำ = ลองแบบอื่น) · คืนที่ล็อก (ช่องโทนม่วงอ่อน) เวรเดี่ยว และคืนที่ยืนยันแล้ว <span class="ui-chip">✔</span> จะไม่ถูกเปลี่ยน</li>
     <li>คืนที่ขึ้น "รอหัวหน้าหอ" หรือสีแดง → แตะคืนนั้นเพื่อเลือกครูเอง · ใช้ <b>สลับครู</b> เพื่อแลกครูระหว่าง 2 คืน</li>
@@ -1407,7 +1437,7 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
 (function () {
   'use strict';
   const S = window.SOD;
-  const APP_VERSION = '0.2.0'; // ต้องตรงกับ SOD.VERSION ใน core.js (ถ้าไม่ตรง แปลว่าอัปโหลดไฟล์ไม่ครบ)
+  const APP_VERSION = '0.3.0'; // ต้องตรงกับ SOD.VERSION ใน core.js (ถ้าไม่ตรง แปลว่าอัปโหลดไฟล์ไม่ครบ)
   const KEY_SAVED = 'sod-bl-saved', KEY_DRAFT = 'sod-bl-draft'; // ชื่อคีย์ใน localStorage ของแอปนี้ (แยกจากแอปหอเดิม)
 
   // ---------- สถานะ: แก้ไขได้ทันที แต่ต้องกด "บันทึก" จึงเป็นฉบับที่บันทึก ----------
@@ -1416,7 +1446,7 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
     const base = S.defaultState();
     const st = Object.assign(base, m);
     ['unavailable', 'sick', 'schedule', 'locked', 'payroll'].forEach((k) => { st[k] = st[k] || {}; });
-    st.noDuty = st.noDuty || [];
+    st.noDuty = st.noDuty || []; st.fixedPairs = Array.isArray(st.fixedPairs) ? st.fixedPairs : []; st.pairMode = st.pairMode === 'fixed' ? 'fixed' : 'auto';
     st.payer = Object.assign({ prefix: '', fullName: '' }, st.payer);
     st.single = st.single || {}; st.months = st.months || {}; st.confirmed = st.confirmed || {};
     st.terms = Array.isArray(st.terms) ? st.terms : []; st.holidays = st.holidays || {}; st.travel = st.travel || {}; st.errand = st.errand || {};
@@ -2007,6 +2037,7 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
       '<label class="f grow">ชื่อหอ (แสดงที่หัวแอป ใบพิมพ์ และข้อความ LINE)<input type="text" data-set="dormName" value="' + esc(state.dormName) + '" autocomplete="off"></label>' +
       '<label class="f">วันเริ่มเวรนอนแรก<input type="date" data-set="firstNightDate" value="' + state.firstNightDate + '"></label></div>' +
       '<p class="muted">ระบบเลือกว่าคืนไหนเป็นชุดชายหรือหญิง เพื่อให้ <b>จำนวนเวรต่อคนเท่ากัน</b> (ชุดที่มีครูมากกว่าจะได้คืนมากกว่า) ไม่บังคับสลับทุกคืน</p></div>' +
+      pairsCard() +
       termsCard() + holidaysCard() +
       '<div class="card"><h2>ช่วงงดเวร (เช่น ปิดเทอม)</h2>' +
       '<div class="chips-inline">' + (state.noDuty.length ? state.noDuty.map((r, i) => '<span class="tag">' + be(r.from) + ' – ' + be(r.to) + '<button data-action="del-noduty" data-i="' + i + '" aria-label="ลบ">×</button></span>').join('') : '<span class="muted">ไม่มี</span>') + '</div>' +
@@ -2017,6 +2048,25 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
       syncCard() +
       historyCard() +
       '<div class="card"><h2>เกี่ยวกับแอป</h2><p class="muted" style="margin:0">เวอร์ชันแอป <strong>' + APP_VERSION + '</strong> · โครงสร้างข้อมูล ' + S.SCHEMA + ' · ใช้ตรวจว่าแต่ละเครื่องใช้แอปเวอร์ชันเดียวกันหรือไม่</p></div>';
+  }
+
+  // การจับคู่ (0.3.0): ไม่กำหนด = จัดอิสระ · กำหนดคู่เอง = หัวหน้าหอเลือกรายการคู่ ตัวสร้างจัดเฉพาะคู่ในรายการ
+  function pairsCard() {
+    const fixed = state.pairMode === 'fixed', act = state.staff.filter((s) => s.active !== false);
+    const opt = (g, label) => '<optgroup label="' + label + '">' + act.filter((s) => s.gender === g).map((s) => '<option value="' + esc(s.name) + '">ครู' + esc(s.name) + '</option>').join('') + '</optgroup>';
+    const used = new Set(S.fixedPairList(state).reduce((a, p) => a.concat(p), []));
+    const list = (state.fixedPairs || []).map((p, i) => '<span class="tag">ครู' + esc(p[0]) + ' + ครู' + esc(p[1]) + '<button data-action="pair-del" data-i="' + i + '" aria-label="ลบคู่">×</button></span>').join('');
+    const left = act.filter((s) => !used.has(s.name));
+    return '<div class="card"><h2>การจับคู่</h2>' +
+      '<div class="col"><label class="chk"><input type="radio" name="pairMode" data-set="pairMode" value="auto"' + (fixed ? '' : ' checked') + '> ไม่กำหนดคู่ (ระบบจัดคู่อิสระ)</label>' +
+      '<label class="chk"><input type="radio" name="pairMode" data-set="pairMode" value="fixed"' + (fixed ? ' checked' : '') + '> กำหนดคู่เอง (ระบบจัดเฉพาะคู่ในรายการ)</label></div>' +
+      (fixed ? '<div class="chips-inline" style="margin-top:10px">' + (list || '<span class="muted">ยังไม่มีคู่ที่กำหนด</span>') + '</div>' +
+        '<div class="row" style="margin-top:8px"><label class="f">ครูคนที่ 1<select id="fpA">' + opt('M', 'ชุดชาย') + opt('F', 'ชุดหญิง') + '</select></label>' +
+        '<label class="f">ครูคนที่ 2<select id="fpB">' + opt('M', 'ชุดชาย') + opt('F', 'ชุดหญิง') + '</select></label>' +
+        '<button class="btn" data-action="pair-add">+ เพิ่มคู่</button></div>' +
+        (state.fixedPairs.length && left.length ? '<div class="banner warn" style="margin-top:8px"><strong>ครูที่ยังไม่อยู่ในคู่ใดเลย จะไม่ถูกจัดเวร:</strong><span class="muted">' + left.map((s) => 'ครู' + esc(s.name)).join(', ') + '</span></div>' : '') +
+        (!state.fixedPairs.length ? '<div class="banner warn" style="margin-top:8px"><strong>ยังไม่มีคู่ที่กำหนด</strong><span class="muted">ตัวสร้างจะจัดไม่ได้ทุกคืน (รอหัวหน้าหอ) จนกว่าจะเพิ่มคู่</span></div>' : '') : '') +
+      '<p class="muted" style="margin-bottom:0">โหมดกำหนดคู่เอง: คืนที่ไม่มีคู่ไหนว่าง (ติดราชการ/ป่วย) จะขึ้น "รอหัวหน้าหอ" ให้เลือกเอง · จำนวนเวรต่อคนอาจไม่เท่ากันเต็มที่ ขึ้นอยู่กับรายการคู่ · แก้รายคืนเองได้เสมอ</p></div>';
   }
 
   function historyCard() {
@@ -2604,11 +2654,19 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
         if (!s) break;
         s.active = true; delete s.moved; commit(); toast('ครู' + name + ' กลับเข้าเวรแล้ว (ยังไม่ได้บันทึก)'); break;
       }
+      case 'pair-add': {
+        const a = ($('#fpA') || {}).value, b = ($('#fpB') || {}).value, ga = (state.staff.find((s) => s.name === a) || {}).gender, gb = (state.staff.find((s) => s.name === b) || {}).gender;
+        if (!a || !b || a === b) { toast('เลือกครู 2 คนที่ต่างกัน'); break; }
+        if (ga !== gb) { toast('คู่เวรต้องเป็นเพศเดียวกัน (ชช หรือ ญญ)'); break; }
+        if ((state.fixedPairs || []).some((p) => p.includes(a) && p.includes(b))) { toast('มีคู่นี้อยู่แล้ว'); break; }
+        state.fixedPairs.push([a, b]); commit(); toast('เพิ่มคู่แล้ว อย่าลืมกด "บันทึก"'); break;
+      }
+      case 'pair-del': state.fixedPairs.splice(Number(el.dataset.i), 1); commit(); break;
       case 'del-staff': {
         const s = state.staff[Number(el.dataset.i)];
         if (!s || S.staffUsage(state, s.name)) break;
         if (!confirm('ลบครู' + s.name + ' ออกจากรายชื่อหรือไม่?')) break;
-        state.staff.splice(Number(el.dataset.i), 1); ['unavailable', 'sick', 'travel', 'errand', 'volunteer'].forEach((k) => { delete state[k][s.name]; }); state.prefPairs = (state.prefPairs || []).filter((p) => !p.includes(s.name)); view.tpanel = null; commit(); break;
+        state.staff.splice(Number(el.dataset.i), 1); ['unavailable', 'sick', 'travel', 'errand', 'volunteer'].forEach((k) => { delete state[k][s.name]; }); state.prefPairs = (state.prefPairs || []).filter((p) => !p.includes(s.name)); state.fixedPairs = (state.fixedPairs || []).filter((p) => !p.includes(s.name)); view.tpanel = null; commit(); break;
       }
       case 'export-csv': {
         const { start, end } = monthRange();
