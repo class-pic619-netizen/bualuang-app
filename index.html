@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- ไฟล์นี้สร้างอัตโนมัติจาก index.html + app.css + core.js + app.js ด้วย scripts/build.js (เวอร์ชัน 0.3.0) อย่าแก้ตรงนี้ แก้ที่ต้นทางแล้วรัน npm run build -->
+<!-- ไฟล์นี้สร้างอัตโนมัติจาก index.html + app.css + core.js + app.js ด้วย scripts/build.js (เวอร์ชัน 0.3.1) อย่าแก้ตรงนี้ แก้ที่ต้นทางแล้วรัน npm run build -->
 <html lang="th">
 <head>
 <meta charset="utf-8">
@@ -496,7 +496,7 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
   'use strict';
 
   // เลขเวอร์ชันของแอป (ต้องตรงกับ package.json, APP_VERSION ใน app.js และคู่มือ มีเทสต์ตรวจ)
-  const VERSION = '0.3.0';
+  const VERSION = '0.3.1';
   const SCHEMA = 1;
   const DAY_MS = 86400000;
   const THAI_DOW = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
@@ -639,9 +639,21 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
     return out;
   };
   // ชุด g จัดคืน d ได้ไหม: โหมดอิสระ = มีครูว่าง ≥ 2 คน · โหมดกำหนดคู่ = มีคู่ในรายการที่ทั้งสองคนว่าง
+  // ครูที่ไม่อยู่ในคู่ที่กำหนดเลย (0.3.1): ในโหมดกำหนดคู่เอง ครูกลุ่มนี้ "จัดอัตโนมัติ" จับคู่กันเองในกลุ่มเดียวกัน (เพศเดียวกัน) ไม่ปะปนกับครูที่มีคู่กำหนด
+  const unpairedNames = (state) => {
+    const used = new Set(fixedPairList(state).reduce((a, p) => a.concat(p), []));
+    return activeStaff(state).map((s) => s.name).filter((n) => !used.has(n));
+  };
+  // คู่ที่เป็นไปได้ในโหมดกำหนดคู่เอง จากรายชื่อครูที่ว่าง (เพศเดียวกัน): คู่ที่กำหนดที่ทั้งสองว่าง + ทุกคู่ของครูที่ไม่ได้อยู่ในคู่กำหนดเลย
+  const fixedCandidates = (state, list) => {
+    const out = fixedPairList(state).filter(([a, b]) => list.includes(a) && list.includes(b)).map((p) => p.slice());
+    const free = unpairedNames(state).filter((n) => list.includes(n));
+    for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) out.push([free[i], free[j]]);
+    return out;
+  };
   const canStaff = (state, d, g) => {
     const e = eligible(state, d, g);
-    return state.pairMode === 'fixed' ? fixedPairList(state).some(([a, b]) => e.includes(a) && e.includes(b)) : e.length >= 2;
+    return state.pairMode === 'fixed' ? fixedCandidates(state, e).length > 0 : e.length >= 2;
   };
   const isPrefPair = (state, a, b) => (state.prefPairs || []).some((p) => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
   // ย้ายครูขึ้น/ลงในลำดับการแสดง (dir = -1 ขึ้น, 1 ลง) ภายในกลุ่มเดียวกัน (ยังอยู่เวร/ย้ายออกแล้ว) คืน state ใหม่ ไม่แก้ต้นฉบับ
@@ -823,12 +835,11 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
     const gender = planGenders(tmp, nights);
     const free = nights.filter((d) => !keep(d) && !(sched[d] && sched[d].length));
     const pool = {}, pending = [], work = [], fixedOf = {};
-    const fixedMode = state.pairMode === 'fixed', fpl = fixedPairList(state);
+    const fixedMode = state.pairMode === 'fixed';
     free.forEach((d) => {
       const all = eligible(tmp, d, gender[d]), rested = all.filter((n) => !onTravel(state, n, d) && !onErrand(state, n, d));
       if (fixedMode) {   // โหมดกำหนดคู่เอง: ใช้เฉพาะคู่ในรายการ (ลองคู่ที่ไม่ต้องเลี่ยงก่อน แล้วค่อยคู่ที่ต้องเลี่ยง) ไม่มีคู่ไหนว่าง = รอหัวหน้าหอ
-        const within = (list) => fpl.filter(([x, y]) => list.includes(x) && list.includes(y));
-        let use = within(rested); if (!use.length) use = within(all);
+        let use = fixedCandidates(state, rested); if (!use.length) use = fixedCandidates(state, all);
         fixedOf[d] = use; pool[d] = Array.from(new Set([].concat(...use)));
         if (!use.length) pending.push(d); else work.push(d);
         return;
@@ -1170,7 +1181,7 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
 
   return { VERSION, SCHEMA, isSupportedVersion, migrate, THAI_DOW, THAI_MONTH, SHORT_MONTH, GENDER_LABEL, GENDER_SHORT,
     parse, fmt, addDays, diffDays, dow, range, isIso, monthOf, monthRange, addMonth,
-    defaultState, activeStaff, payConfig, confirmable, lineMessage, termOf, termOfMonth, holidayName, isHolidayNight, onTravel, onErrand, isVolunteer, isPrefPair, fixedPairList, moveStaff, restNights, plannedAt, fairness, FIXED_HOLIDAYS, isSingle, nightGender, scheduleDiff, renameStaff, staffUsage, formalName, bahtText, genderOf, pairGender, isDutyNight, excludedReason, eligible,
+    defaultState, activeStaff, payConfig, confirmable, lineMessage, termOf, termOfMonth, holidayName, isHolidayNight, onTravel, onErrand, isVolunteer, isPrefPair, fixedPairList, unpairedNames, moveStaff, restNights, plannedAt, fairness, FIXED_HOLIDAYS, isSingle, nightGender, scheduleDiff, renameStaff, staffUsage, formalName, bahtText, genderOf, pairGender, isDutyNight, excludedReason, eligible,
     validate, monthStats, payroll, planGenders, generate, capacityWarnings, explainNight, swapTeachers,
     summarizeState, backupFileName, compareBackup, hashString, pushHistory,
     b64encodeUtf8, b64decodeUtf8, GhError, ghValidate, ghGet, ghPut };
@@ -1215,7 +1226,7 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
   <h3>ก่อนเดือนเริ่ม</h3>
   <ol>
     <li>แท็บ <b>ครู</b>: การ์ดครูแต่ละคนมีปุ่ม <b>ติดราชการ</b> (แดง: กรอกวันไปและวันกลับมาถึง ห้ามจัดตลอดช่วง แล้วระบบเว้นให้พักอีก 1 คืน เลี่ยงก่อน) <b>ป่วย</b> (ม่วง: ห้ามจัดเฉพาะวันที่ครูขอ ไม่เว้นคืนพักต่อให้) และ <b>ติดธุระ</b> (เหลือง: เลี่ยงก่อน จัดหรือสลับได้ถ้าจำเป็น) · ปุ่ม <b>ขอขึ้นเวร</b> (เขียว: ครูอาสาขึ้นเวรวันนั้น ตัวสร้างจัดให้ก่อนถ้าไม่ผิดกติกา) · ปุ่ม <b>ย้าย</b> ใช้ตอนครูย้ายหอหรือย้ายโรงเรียน · ปุ่ม <b>▲ ▼</b> เลื่อนลำดับการแสดงครู · ที่ปุ่ม <b>แก้ไข</b> ตั้ง <b>คู่ที่ชอบ</b> ได้ (ไม่บังคับ ระบบพยายามจัดคู่นี้ก่อนถ้าจัดได้) ดู "ผลกระทบ" ถ้าขึ้น ✖ แปลว่าคืนนั้นจัดไม่ได้ ต้องพิจารณาเอง</li>
-    <li>แท็บ <b>ตั้งค่า</b> → การ์ด <b>การจับคู่</b>: เลือก <b>ไม่กำหนดคู่</b> (ระบบจัดคู่อิสระ) หรือ <b>กำหนดคู่เอง</b> แล้วเพิ่มคู่ครู 2 คนเพศเดียวกันตามต้องการ ระบบจัดเฉพาะคู่ในรายการ ถ้าคู่ไหนไม่ว่างจะลองคู่อื่น ถ้าไม่มีคู่ว่างขึ้น "รอหัวหน้าหอ"</li>
+    <li>แท็บ <b>ตั้งค่า</b> → การ์ด <b>การจับคู่</b>: เลือก <b>ไม่กำหนดคู่</b> (ระบบจัดคู่อิสระ) หรือ <b>กำหนดคู่เอง</b> แล้วเพิ่มคู่ครู 2 คนเพศเดียวกันตามต้องการ คู่ที่กำหนดใช้เฉพาะคู่นั้น ส่วนครูที่ไม่ได้จับคู่ (เช่น ผู้ชาย) ระบบจัดให้อัตโนมัติ ถ้าคู่ไหนไม่ว่างจะลองคู่อื่น ถ้าไม่มีคู่ว่างขึ้น "รอหัวหน้าหอ"</li>
     <li><b>จัดเดือนก่อนหน้าให้เสร็จก่อน</b> (เพื่อเกลี่ยจำนวนเวรสะสมให้ต่อเนื่องข้ามเดือน)</li>
     <li>แท็บ <b>ตาราง</b> → ปุ่ม <b>สร้างตาราง</b> (กดซ้ำ = ลองแบบอื่น) · คืนที่ล็อก (ช่องโทนม่วงอ่อน) เวรเดี่ยว และคืนที่ยืนยันแล้ว <span class="ui-chip">✔</span> จะไม่ถูกเปลี่ยน</li>
     <li>คืนที่ขึ้น "รอหัวหน้าหอ" หรือสีแดง → แตะคืนนั้นเพื่อเลือกครูเอง · ใช้ <b>สลับครู</b> เพื่อแลกครูระหว่าง 2 คืน</li>
@@ -1437,7 +1448,7 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
 (function () {
   'use strict';
   const S = window.SOD;
-  const APP_VERSION = '0.3.0'; // ต้องตรงกับ SOD.VERSION ใน core.js (ถ้าไม่ตรง แปลว่าอัปโหลดไฟล์ไม่ครบ)
+  const APP_VERSION = '0.3.1'; // ต้องตรงกับ SOD.VERSION ใน core.js (ถ้าไม่ตรง แปลว่าอัปโหลดไฟล์ไม่ครบ)
   const KEY_SAVED = 'sod-bl-saved', KEY_DRAFT = 'sod-bl-draft'; // ชื่อคีย์ใน localStorage ของแอปนี้ (แยกจากแอปหอเดิม)
 
   // ---------- สถานะ: แก้ไขได้ทันที แต่ต้องกด "บันทึก" จึงเป็นฉบับที่บันทึก ----------
@@ -2054,19 +2065,19 @@ button.btn.st-green { background: #DDF6E4; color: #1B6B35; border-color: #9FDDB0
   function pairsCard() {
     const fixed = state.pairMode === 'fixed', act = state.staff.filter((s) => s.active !== false);
     const opt = (g, label) => '<optgroup label="' + label + '">' + act.filter((s) => s.gender === g).map((s) => '<option value="' + esc(s.name) + '">ครู' + esc(s.name) + '</option>').join('') + '</optgroup>';
-    const used = new Set(S.fixedPairList(state).reduce((a, p) => a.concat(p), []));
     const list = (state.fixedPairs || []).map((p, i) => '<span class="tag">ครู' + esc(p[0]) + ' + ครู' + esc(p[1]) + '<button data-action="pair-del" data-i="' + i + '" aria-label="ลบคู่">×</button></span>').join('');
-    const left = act.filter((s) => !used.has(s.name));
+    const un = S.unpairedNames(state), unM = un.filter((n) => (state.staff.find((s) => s.name === n) || {}).gender === 'M'), unF = un.filter((n) => (state.staff.find((s) => s.name === n) || {}).gender === 'F');
+    const lonely = [unM, unF].filter((g) => g.length === 1).map((g) => 'ครู' + esc(g[0]));
     return '<div class="card"><h2>การจับคู่</h2>' +
-      '<div class="col"><label class="chk"><input type="radio" name="pairMode" data-set="pairMode" value="auto"' + (fixed ? '' : ' checked') + '> ไม่กำหนดคู่ (ระบบจัดคู่อิสระ)</label>' +
-      '<label class="chk"><input type="radio" name="pairMode" data-set="pairMode" value="fixed"' + (fixed ? ' checked' : '') + '> กำหนดคู่เอง (ระบบจัดเฉพาะคู่ในรายการ)</label></div>' +
-      (fixed ? '<div class="chips-inline" style="margin-top:10px">' + (list || '<span class="muted">ยังไม่มีคู่ที่กำหนด</span>') + '</div>' +
+      '<div class="col"><label class="chk"><input type="radio" name="pairMode" data-set="pairMode" value="auto"' + (fixed ? '' : ' checked') + '> ไม่กำหนดคู่ (ระบบจัดคู่อิสระทุกคน)</label>' +
+      '<label class="chk"><input type="radio" name="pairMode" data-set="pairMode" value="fixed"' + (fixed ? ' checked' : '') + '> กำหนดคู่เอง (คู่ที่เลือกจัดตามรายการ ครูที่ไม่ได้จับคู่ระบบจัดให้เอง)</label></div>' +
+      (fixed ? '<div class="chips-inline" style="margin-top:10px">' + (list || '<span class="muted">ยังไม่มีคู่ที่กำหนด (ทุกคนจัดอัตโนมัติ)</span>') + '</div>' +
         '<div class="row" style="margin-top:8px"><label class="f">ครูคนที่ 1<select id="fpA">' + opt('M', 'ชุดชาย') + opt('F', 'ชุดหญิง') + '</select></label>' +
         '<label class="f">ครูคนที่ 2<select id="fpB">' + opt('M', 'ชุดชาย') + opt('F', 'ชุดหญิง') + '</select></label>' +
         '<button class="btn" data-action="pair-add">+ เพิ่มคู่</button></div>' +
-        (state.fixedPairs.length && left.length ? '<div class="banner warn" style="margin-top:8px"><strong>ครูที่ยังไม่อยู่ในคู่ใดเลย จะไม่ถูกจัดเวร:</strong><span class="muted">' + left.map((s) => 'ครู' + esc(s.name)).join(', ') + '</span></div>' : '') +
-        (!state.fixedPairs.length ? '<div class="banner warn" style="margin-top:8px"><strong>ยังไม่มีคู่ที่กำหนด</strong><span class="muted">ตัวสร้างจะจัดไม่ได้ทุกคืน (รอหัวหน้าหอ) จนกว่าจะเพิ่มคู่</span></div>' : '') : '') +
-      '<p class="muted" style="margin-bottom:0">โหมดกำหนดคู่เอง: คืนที่ไม่มีคู่ไหนว่าง (ติดราชการ/ป่วย) จะขึ้น "รอหัวหน้าหอ" ให้เลือกเอง · จำนวนเวรต่อคนอาจไม่เท่ากันเต็มที่ ขึ้นอยู่กับรายการคู่ · แก้รายคืนเองได้เสมอ</p></div>';
+        (state.fixedPairs.length && un.length ? '<div class="banner ok" style="margin-top:8px"><strong>ครูที่ไม่ได้จับคู่ ' + un.length + ' คน จัดอัตโนมัติ (จับคู่กันเองเฉพาะกลุ่มนี้):</strong><span class="muted">' + un.map((n) => 'ครู' + esc(n)).join(', ') + '</span></div>' : '') +
+        (lonely.length ? '<div class="banner warn" style="margin-top:8px"><strong>' + lonely.join(', ') + ' เหลือคนเดียวที่ไม่ได้จับคู่ จัดเวรอัตโนมัติไม่ได้</strong><span class="muted">เพิ่มเป็นคู่กับครูคนอื่น หรือเลือกเองรายคืน</span></div>' : '') : '') +
+      '<p class="muted" style="margin-bottom:0">โหมดกำหนดคู่เอง: คู่ที่กำหนดใช้เฉพาะคู่นั้น ส่วนครูที่ไม่ได้อยู่ในคู่ใดเลยระบบจัดและจับคู่กันเองตามปกติ · ถ้าคู่ไหนไม่ว่าง (ติดราชการ/ป่วย) ลองคู่อื่นก่อน ไม่มีคู่ว่างขึ้น "รอหัวหน้าหอ" · จำนวนเวรต่อคนอาจไม่เท่ากันเต็มที่ ขึ้นอยู่กับรายการคู่ · แก้รายคืนเองได้เสมอ</p></div>';
   }
 
   function historyCard() {
